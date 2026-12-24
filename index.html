@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ブロック崩し</title>
+<style>
+  body { font-family: sans-serif; text-align: center; background: #1a1a2e; color: white; margin: 0; padding: 12px; }
+  h1 { font-size: 26px; margin: 8px 0; }
+  canvas {
+    background: #16213e;
+    border: 2px solid #0f3460;
+    border-radius: 8px;
+    width: min(92vw, 360px);
+    touch-action: none;
+  }
+  #info { font-size: 18px; }
+  #message { font-size: 20px; font-weight: bold; min-height: 28px; color: #ffd54f; }
+</style>
+</head>
+<body>
+  <h1>ブロック崩し</h1>
+  <p id="info">スコア：<span id="score">0</span>　ライフ：<span id="lives">3</span>　レベル：<span id="level">1</span></p>
+  <canvas id="game" width="360" height="520"></canvas>
+  <p id="message">画面をタップしてスタート！</p>
+
+<script>
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+
+  let score = 0;
+  let lives = 3;
+  let level = 1;
+  let playing = false;
+  let invincibleUntil = 0;
+
+  const paddle = { x: 140, y: 490, w: 80, h: 12 };
+  let balls = [];
+  let items = [];
+
+  const cols = 6;
+  const brickW = 52;
+  const brickH = 20;
+  const colors = ["#ef5350", "#ff9800", "#ffee58", "#66bb6a", "#42a5f5", "#ab47bc"];
+  let bricks = [];
+
+  const patterns = [
+    ["XXXXXX", "XXXXXX", "XXXXXX", "XXXXXX", "XXXXXX"],
+    ["X.X.X.", ".X.X.X", "X.X.X.", ".X.X.X", "X.X.X."],
+    ["..XX..", ".XXXX.", "XXXXXX", "XXXXXX", ".XXXX."],
+    ["X....X", "XX..XX", "XXXXXX", ".XXXX.", "..XX.."],
+    ["XXXXXX", "X....X", "X.XX.X", "X....X", "XXXXXX"]
+  ];
+
+  function speed() {
+    return 3.5 + level * 0.5;
+  }
+
+  function makeBricks() {
+    bricks = [];
+    const pattern = patterns[(level - 1) % patterns.length];
+    for (let r = 0; r < pattern.length; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (pattern[r][c] !== "X") continue;
+        bricks.push({
+          x: 12 + c * (brickW + 6),
+          y: 50 + r * (brickH + 6),
+          alive: true,
+          color: colors[r % colors.length]
+        });
+      }
+    }
+  }
+
+  function resetBall() {
+    balls = [{
+      x: paddle.x + paddle.w / 2,
+      y: paddle.y - 12,
+      r: 8,
+      dx: speed(),
+      dy: -speed()
+    }];
+    items = [];
+  }
+
+  function updateInfo() {
+    document.getElementById("score").textContent = score;
+    document.getElementById("lives").textContent = lives;
+    document.getElementById("level").textContent = level;
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    bricks.forEach(function(b) {
+      if (!b.alive) return;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(b.x, b.y, brickW, brickH);
+    });
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(paddle.x, paddle.y, paddle.w, paddle.h);
+
+    balls.forEach(function(ball) {
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffd54f";
+      ctx.fill();
+    });
+
+    items.forEach(function(item) {
+      ctx.beginPath();
+      ctx.arc(item.x, item.y, 14, 0, Math.PI * 2);
+      ctx.fillStyle = item.type === "multi" ? "#42a5f5" : "#ffd54f";
+      ctx.fill();
+      ctx.fillStyle = "#1a1a2e";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(item.type === "multi" ? "×2" : "★", item.x, item.y);
+    });
+
+    if (Date.now() < invincibleUntil) {
+      ctx.fillStyle = "#ffd54f";
+      ctx.fillRect(0, canvas.height - 6, canvas.width, 6);
+      const remain = Math.ceil((invincibleUntil - Date.now()) / 1000);
+      ctx.font = "bold 16px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("無敵中！あと" + remain + "秒", canvas.width / 2, canvas.height - 16);
+    }
+  }
+
+  function dropItem(x, y) {
+    if (Math.random() > 0.25) return;
+    const type = Math.random() < 0.5 ? "multi" : "invincible";
+    items.push({ x: x, y: y, type: type });
+  }
+
+  function catchItem(item) {
+    if (item.type === "multi") {
+      const newBalls = [];
+      balls.forEach(function(ball) {
+        newBalls.push({
+          x: ball.x, y: ball.y, r: ball.r,
+          dx: -ball.dx, dy: ball.dy
+        });
+      });
+      balls = balls.concat(newBalls).slice(0, 6);
+      document.getElementById("message").textContent =
+        "ボールが" + balls.length + "個になった！";
+    } else {
+      invincibleUntil = Date.now() + 8000;
+      document.getElementById("message").textContent =
+        "無敵状態！8秒間ボールが落ちない！";
+    }
+  }
+
+  function update() {
+    if (!playing) return;
+
+    items = items.filter(function(item) {
+      item.y = item.y + 3;
+      if (
+        item.y + 14 >= paddle.y &&
+        item.x >= paddle.x && item.x <= paddle.x + paddle.w
+      ) {
+        catchItem(item);
+        return false;
+      }
+      return item.y < canvas.height + 20;
+    });
+
+    balls.forEach(function(ball) {
+      ball.x = ball.x + ball.dx;
+      ball.y = ball.y + ball.dy;
+
+      if (ball.x < ball.r || ball.x > canvas.width - ball.r) {
+        ball.dx = -ball.dx;
+      }
+      if (ball.y < ball.r) {
+        ball.dy = -ball.dy;
+      }
+
+      if (
+        ball.y + ball.r >= paddle.y &&
+        ball.y + ball.r <= paddle.y + paddle.h + 8 &&
+        ball.x >= paddle.x &&
+        ball.x <= paddle.x + paddle.w &&
+        ball.dy > 0
+      ) {
+        const hit = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
+        ball.dx = hit * speed();
+        ball.dy = -speed();
+      }
+
+      if (Date.now() < invincibleUntil && ball.y + ball.r >= canvas.height - 6) {
+        ball.y = canvas.height - 6 - ball.r;
+        ball.dy = -Math.abs(ball.dy);
+      }
+
+      bricks.forEach(function(b) {
+        if (!b.alive) return;
+        if (
+          ball.x > b.x && ball.x < b.x + brickW &&
+          ball.y > b.y && ball.y < b.y + brickH
+        ) {
+          b.alive = false;
+          ball.dy = -ball.dy;
+          score = score + 10;
+          updateInfo();
+          dropItem(b.x + brickW / 2, b.y + brickH / 2);
+        }
+      });
+    });
+
+    balls = balls.filter(function(ball) {
+      return ball.y <= canvas.height + ball.r;
+    });
+
+    if (bricks.every(function(b) { return !b.alive; })) {
+      level = level + 1;
+      playing = false;
+      makeBricks();
+      resetBall();
+      updateInfo();
+      document.getElementById("message").textContent =
+        "レベル" + level + "！形が変わったよ。タップしてスタート！";
+      return;
+    }
+
+    if (balls.length === 0) {
+      lives = lives - 1;
+      playing = false;
+      invincibleUntil = 0;
+      updateInfo();
+      if (lives <= 0) {
+        document.getElementById("message").textContent =
+          "ゲームオーバー！スコアは" + score + "点。タップで最初から！";
+        score = 0;
+        lives = 3;
+        level = 1;
+        makeBricks();
+        updateInfo();
+      } else {
+        document.getElementById("message").textContent =
+          "落ちた！残りライフ" + lives + "。タップして再開！";
+      }
+      resetBall();
+    }
+  }
+
+  function loop() {
+    update();
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  function movePaddle(clientX) {
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) * (canvas.width / rect.width);
+    paddle.x = x - paddle.w / 2;
+    if (paddle.x < 0) paddle.x = 0;
+    if (paddle.x > canvas.width - paddle.w) paddle.x = canvas.width - paddle.w;
+    if (!playing && balls.length > 0) {
+      balls[0].x = paddle.x + paddle.w / 2;
+      balls[0].y = paddle.y - 12;
+    }
+  }
+
+  canvas.addEventListener("pointermove", function(e) {
+    movePaddle(e.clientX);
+  });
+  canvas.addEventListener("pointerdown", function(e) {
+    movePaddle(e.clientX);
+    if (!playing) {
+      playing = true;
+      document.getElementById("message").textContent = "";
+    }
+  });
+
+  makeBricks();
+  resetBall();
+  updateInfo();
+  loop();
+</script>
+</body>
+</html>
